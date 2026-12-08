@@ -183,6 +183,7 @@ public final class MinecraftArgumentTypes {
                 .put("vec2", "commands.arguments.coordinates.Vec2Argument")
                 .put("vec3", "commands.arguments.coordinates.Vec3Argument")
                 .put("resource", "commands.arguments.ResourceArgument")
+                .put("message", "commands.arguments.MessageArgument")
                 .build();
 
         @Override
