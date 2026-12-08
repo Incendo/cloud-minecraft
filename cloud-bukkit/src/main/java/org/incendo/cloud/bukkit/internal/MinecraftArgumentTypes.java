@@ -24,6 +24,7 @@
 package org.incendo.cloud.bukkit.internal;
 
 import com.google.common.base.Suppliers;
+import com.google.common.collect.ImmutableMap;
 import com.mojang.brigadier.arguments.ArgumentType;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
@@ -48,9 +49,13 @@ public final class MinecraftArgumentTypes {
     }
 
     private static final ArgumentTypeGetter ARGUMENT_TYPE_GETTER;
+    private static final Class<?> SERIALIZABLE_ARGUMENT =
+            CraftBukkitReflection.findMCClass("commands.arguments.SerializableArgument");
 
     static {
-        if (CraftBukkitReflection.classExists("org.bukkit.entity.Warden")) {
+        if (usesSerializableArguments()) {
+            ARGUMENT_TYPE_GETTER = new SerializableArgumentTypeGetter();
+        } else if (CraftBukkitReflection.classExists("org.bukkit.entity.Warden")) {
             ARGUMENT_TYPE_GETTER = new ArgumentTypeGetterImpl(); // 1.19+
         } else {
             ARGUMENT_TYPE_GETTER = new LegacyArgumentTypeGetter(); // 1.13-1.18.2
@@ -68,6 +73,129 @@ public final class MinecraftArgumentTypes {
             final @NonNull NamespacedKey key
     ) throws IllegalArgumentException {
         return ARGUMENT_TYPE_GETTER.getClassByKey(key);
+    }
+
+    /**
+     * Checks which native argument model is available.
+     *
+     * @return whether native arguments require a serializable-argument Brigadier wrapper
+     */
+    public static boolean usesSerializableArguments() {
+        return SERIALIZABLE_ARGUMENT != null;
+    }
+
+    /**
+     * Creates a simple argument, preserving singleton identity on the serializable model.
+     *
+     * @param nativeClass native argument class
+     * @param <T> result type
+     * @return Brigadier argument
+     * @throws ReflectiveOperationException if construction fails
+     */
+    public static <T> ArgumentType<T> createSimple(final Class<?> nativeClass) throws ReflectiveOperationException {
+        if (usesSerializableArguments()) {
+            return toBrigadier(nativeClass.getField("INSTANCE").get(null));
+        }
+        final Constructor<?> constructor = nativeClass.getDeclaredConstructors()[0];
+        final Object[] args = constructor.getParameterCount() == 1
+                ? new Object[]{CommandBuildContextSupplier.commandBuildContext()}
+                : new Object[]{};
+        return toBrigadier(constructor.newInstance(args));
+    }
+
+    /**
+     * Constructs and wraps a parameterized native argument.
+     *
+     * @param nativeClass native argument class
+     * @param parameterTypes exact constructor parameter types
+     * @param args constructor arguments
+     * @param <T> result type
+     * @return Brigadier argument
+     * @throws ReflectiveOperationException if construction fails
+     */
+    public static <T> ArgumentType<T> construct(
+            final Class<?> nativeClass,
+            final Class<?>[] parameterTypes,
+            final Object... args
+    ) throws ReflectiveOperationException {
+        final Constructor<?> constructor = nativeClass.getDeclaredConstructor(parameterTypes);
+        constructor.setAccessible(true);
+        return toBrigadier(constructor.newInstance(args));
+    }
+
+    /**
+     * Wraps a native argument for Brigadier.
+     *
+     * @param argument native or Brigadier argument
+     * @param <T> result type
+     * @return Brigadier argument, unchanged if already compatible
+     * @throws ReflectiveOperationException if wrapping fails
+     */
+    @SuppressWarnings("unchecked")
+    public static <T> ArgumentType<T> toBrigadier(final Object argument) throws ReflectiveOperationException {
+        if (argument instanceof ArgumentType<?>) {
+            return (ArgumentType<T>) argument;
+        }
+        if (SERIALIZABLE_ARGUMENT == null || !SERIALIZABLE_ARGUMENT.isInstance(argument)) {
+            throw new IllegalStateException("Not a Minecraft argument: " + argument.getClass().getName());
+        }
+        return (ArgumentType<T>) SerializableMethods.TO_BRIGADIER.invoke(argument);
+    }
+
+    /**
+     * Retrieves the native argument from its Brigadier wrapper.
+     *
+     * @param argument Brigadier argument
+     * @return underlying native argument
+     * @throws ReflectiveOperationException if unwrapping fails
+     */
+    public static Object unwrap(final ArgumentType<?> argument) throws ReflectiveOperationException {
+        if (!usesSerializableArguments()) {
+            return argument;
+        }
+        return SerializableMethods.UNWRAP.invoke(null, argument);
+    }
+
+    private static final class SerializableMethods {
+
+        private static final Method TO_BRIGADIER;
+        private static final Method UNWRAP;
+
+        static {
+            try {
+                TO_BRIGADIER = SERIALIZABLE_ARGUMENT.getMethod("toBrigadier");
+                UNWRAP = SERIALIZABLE_ARGUMENT.getMethod("unwrapOrThrow", ArgumentType.class);
+            } catch (final ReflectiveOperationException ex) {
+                throw new ExceptionInInitializerError(ex);
+            }
+        }
+    }
+
+    private static final class SerializableArgumentTypeGetter implements ArgumentTypeGetter {
+
+        private static final Map<String, String> CLASSES = ImmutableMap.<String, String>builder()
+                .put("uuid", "commands.arguments.UuidArgument")
+                .put("resource_location", "commands.arguments.IdentifierArgument")
+                .put("item_stack", "commands.arguments.item.ItemArgument")
+                .put("item_predicate", "commands.arguments.item.ItemPredicateArgument")
+                .put("block_predicate", "commands.arguments.blocks.BlockPredicateArgument")
+                .put("entity", "commands.arguments.EntityArgument")
+                .put("vec2", "commands.arguments.coordinates.Vec2Argument")
+                .put("vec3", "commands.arguments.coordinates.Vec3Argument")
+                .put("resource", "commands.arguments.ResourceArgument")
+                .build();
+
+        @Override
+        @SuppressWarnings({"unchecked", "rawtypes"})
+        public Class<? extends ArgumentType<?>> getClassByKey(final @NonNull NamespacedKey key) {
+            final String name = "minecraft".equals(key.getNamespace()) ? CLASSES.get(key.getKey()) : null;
+            if (name == null) {
+                throw new IllegalArgumentException(key.toString());
+            }
+            // Preserve the public signature: 26.4 native classes implement SerializableArgument instead.
+            // All internal construction must pass through toBrigadier before treating an instance as ArgumentType.
+            return (Class) CraftBukkitReflection.needMCClass(name);
+        }
     }
 
     private interface ArgumentTypeGetter {

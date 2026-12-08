@@ -26,7 +26,6 @@ package org.incendo.cloud.bukkit.parser;
 import com.google.common.base.Suppliers;
 import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
-import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -42,10 +41,9 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.inventory.ItemStack;
 import org.checkerframework.checker.nullness.qual.NonNull;
 import org.checkerframework.checker.nullness.qual.Nullable;
-import org.incendo.cloud.brigadier.parser.WrappedBrigadierParser;
 import org.incendo.cloud.bukkit.BukkitCommandManager;
 import org.incendo.cloud.bukkit.data.ProtoItemStack;
-import org.incendo.cloud.bukkit.internal.CommandBuildContextSupplier;
+import org.incendo.cloud.bukkit.internal.BukkitBrigadierParser;
 import org.incendo.cloud.bukkit.internal.CraftBukkitReflection;
 import org.incendo.cloud.bukkit.internal.MinecraftArgumentTypes;
 import org.incendo.cloud.component.CommandComponent;
@@ -199,22 +197,15 @@ public class ItemStackParser<C> implements ArgumentParser.FutureArgumentParser<C
             this.parser = this.createParser();
         }
 
-        @SuppressWarnings("unchecked")
         private ArgumentParser<C, ProtoItemStack> createParser() {
             final Supplier<ArgumentType<Object>> inst = () -> {
-                final Constructor<?> ctr = ARGUMENT_ITEM_STACK_CLASS.get().getDeclaredConstructors()[0];
                 try {
-                    if (ctr.getParameterCount() == 0) {
-                        return (ArgumentType<Object>) ctr.newInstance();
-                    } else {
-                        // 1.19+
-                        return (ArgumentType<Object>) ctr.newInstance(CommandBuildContextSupplier.commandBuildContext());
-                    }
+                    return MinecraftArgumentTypes.createSimple(ARGUMENT_ITEM_STACK_CLASS.get());
                 } catch (final ReflectiveOperationException e) {
                     throw new RuntimeException("Failed to initialize modern ItemStack parser.", e);
                 }
             };
-            return new WrappedBrigadierParser<C, Object>(inst)
+            return new BukkitBrigadierParser<C, Object>(inst)
                     .flatMapSuccess((ctx, itemInput) -> ArgumentParseResult.successFuture(
                             new ModernProtoItemStack(itemInput)));
         }

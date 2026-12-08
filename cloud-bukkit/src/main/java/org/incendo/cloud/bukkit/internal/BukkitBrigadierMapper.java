@@ -27,7 +27,6 @@ import com.google.common.base.Suppliers;
 import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import io.leangen.geantyref.TypeToken;
-import java.lang.reflect.Constructor;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -141,8 +140,14 @@ public final class BukkitBrigadierMapper<C> {
         final @NonNull TypeToken<T> parserType,
         final @NonNull String registryName
     ) {
-        this.mapNMS(parserType, "resource_key", type -> (ArgumentType<?>) type.getDeclaredConstructors()[0]
-            .newInstance(RegistryReflection.registryKey(registryName)));
+        this.mapNMS(parserType, MinecraftArgumentTypes.usesSerializableArguments() ? "resource" : "resource_key", type ->
+            MinecraftArgumentTypes.construct(
+                type,
+                MinecraftArgumentTypes.usesSerializableArguments()
+                    ? new Class<?>[]{CraftBukkitReflection.needMCClass("resources.ResourceKey")}
+                    : type.getDeclaredConstructors()[0].getParameterTypes(),
+                RegistryReflection.registryKey(registryName)
+            ));
     }
 
     /**
@@ -156,19 +161,16 @@ public final class BukkitBrigadierMapper<C> {
         final boolean single,
         final boolean playersOnly
     ) {
-        this.mapNMS(parserType, "entity", argumentTypeCls -> {
-            final Constructor<?> constructor = argumentTypeCls.getDeclaredConstructors()[0];
-            constructor.setAccessible(true);
-            return (ArgumentType<?>) constructor.newInstance(single, playersOnly);
-        });
+        this.mapNMS(parserType, "entity", argumentTypeCls -> MinecraftArgumentTypes.construct(
+            argumentTypeCls, new Class<?>[]{boolean.class, boolean.class}, single, playersOnly));
     }
 
     private @NonNull ArgumentType<?> argumentVec3(final Class<? extends ArgumentType<?>> type) throws ReflectiveOperationException {
-        return type.getDeclaredConstructor(boolean.class).newInstance(true);
+        return MinecraftArgumentTypes.construct(type, new Class<?>[]{boolean.class}, true);
     }
 
     private @NonNull ArgumentType<?> argumentVec2(final Class<? extends ArgumentType<?>> type) throws ReflectiveOperationException {
-        return type.getDeclaredConstructor(boolean.class).newInstance(true);
+        return MinecraftArgumentTypes.construct(type, new Class<?>[]{boolean.class}, true);
     }
 
     /**
@@ -200,13 +202,7 @@ public final class BukkitBrigadierMapper<C> {
         final @NonNull String argumentId,
         final boolean useCloudSuggestions
     ) {
-        this.mapNMS(type, argumentId, cls -> {
-            final Constructor<?> ctr = cls.getDeclaredConstructors()[0];
-            final Object[] args = ctr.getParameterCount() == 1
-                ? new Object[]{CommandBuildContextSupplier.commandBuildContext()}
-                : new Object[]{};
-            return (ArgumentType<?>) ctr.newInstance(args);
-        }, useCloudSuggestions);
+        this.mapNMS(type, argumentId, MinecraftArgumentTypes::createSimple, useCloudSuggestions);
     }
 
     /**
@@ -253,6 +249,9 @@ public final class BukkitBrigadierMapper<C> {
                 try {
                     return factory.makeInstance(argumentTypeClass.get());
                 } catch (final Exception e) {
+                    if (MinecraftArgumentTypes.usesSerializableArguments()) {
+                        throw new IllegalStateException("Failed to create Minecraft argument " + argumentId, e);
+                    }
                     this.logger.log(
                         Level.WARNING,
                         "Failed to create instance of " + argumentId + ", falling back to StringArgumentType.word()",
