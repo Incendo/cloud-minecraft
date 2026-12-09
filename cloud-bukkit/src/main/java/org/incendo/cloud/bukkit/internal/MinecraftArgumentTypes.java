@@ -34,6 +34,7 @@ import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.util.Arrays;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import org.apiguardian.api.API;
 import org.bukkit.NamespacedKey;
@@ -173,29 +174,37 @@ public final class MinecraftArgumentTypes {
 
     private static final class SerializableArgumentTypeGetter implements ArgumentTypeGetter {
 
-        private static final Map<String, String> CLASSES = ImmutableMap.<String, String>builder()
-                .put("uuid", "commands.arguments.UuidArgument")
-                .put("resource_location", "commands.arguments.IdentifierArgument")
-                .put("item_stack", "commands.arguments.item.ItemArgument")
-                .put("item_predicate", "commands.arguments.item.ItemPredicateArgument")
-                .put("block_predicate", "commands.arguments.blocks.BlockPredicateArgument")
-                .put("entity", "commands.arguments.EntityArgument")
-                .put("vec2", "commands.arguments.coordinates.Vec2Argument")
-                .put("vec3", "commands.arguments.coordinates.Vec3Argument")
-                .put("resource", "commands.arguments.ResourceArgument")
-                .put("message", "commands.arguments.MessageArgument")
-                .build();
+        private final Map<NamespacedKey, Class<?>> classes;
+
+        private SerializableArgumentTypeGetter() {
+            this(CraftBukkitReflection::needMCClass);
+        }
+
+        private SerializableArgumentTypeGetter(final Function<String, Class<?>> resolver) {
+            this.classes = ImmutableMap.<NamespacedKey, Class<?>>builder()
+                    .put(NamespacedKey.minecraft("uuid"), resolver.apply("commands.arguments.UuidArgument"))
+                    .put(NamespacedKey.minecraft("resource_location"), resolver.apply("commands.arguments.IdentifierArgument"))
+                    .put(NamespacedKey.minecraft("item_stack"), resolver.apply("commands.arguments.item.ItemArgument"))
+                    .put(NamespacedKey.minecraft("item_predicate"), resolver.apply("commands.arguments.item.ItemPredicateArgument"))
+                    .put(NamespacedKey.minecraft("block_predicate"), resolver.apply("commands.arguments.blocks.BlockPredicateArgument"))
+                    .put(NamespacedKey.minecraft("entity"), resolver.apply("commands.arguments.EntityArgument"))
+                    .put(NamespacedKey.minecraft("vec2"), resolver.apply("commands.arguments.coordinates.Vec2Argument"))
+                    .put(NamespacedKey.minecraft("vec3"), resolver.apply("commands.arguments.coordinates.Vec3Argument"))
+                    .put(NamespacedKey.minecraft("resource"), resolver.apply("commands.arguments.ResourceArgument"))
+                    .put(NamespacedKey.minecraft("message"), resolver.apply("commands.arguments.MessageArgument"))
+                    .build();
+        }
 
         @Override
         @SuppressWarnings({"unchecked", "rawtypes"})
         public Class<? extends ArgumentType<?>> getClassByKey(final @NonNull NamespacedKey key) {
-            final String name = "minecraft".equals(key.getNamespace()) ? CLASSES.get(key.getKey()) : null;
-            if (name == null) {
+            final Class<?> argumentClass = this.classes.get(key);
+            if (argumentClass == null) {
                 throw new IllegalArgumentException(key.toString());
             }
             // Preserve the public signature: 26.4 native classes implement SerializableArgument instead.
             // All internal construction must pass through toBrigadier before treating an instance as ArgumentType.
-            return (Class) CraftBukkitReflection.needMCClass(name);
+            return (Class) argumentClass;
         }
     }
 
