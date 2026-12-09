@@ -40,7 +40,7 @@ import org.incendo.cloud.CommandManager;
 import org.incendo.cloud.brigadier.parser.WrappedBrigadierParser;
 import org.incendo.cloud.bukkit.BukkitCommandManager;
 import org.incendo.cloud.bukkit.data.BlockPredicate;
-import org.incendo.cloud.bukkit.internal.CommandBuildContextSupplier;
+import org.incendo.cloud.bukkit.internal.BukkitBrigadierParser;
 import org.incendo.cloud.bukkit.internal.CraftBukkitReflection;
 import org.incendo.cloud.bukkit.internal.MinecraftArgumentTypes;
 import org.incendo.cloud.bukkit.internal.RegistryReflection;
@@ -103,19 +103,13 @@ public final class BlockPredicateParser<C> implements ArgumentParser.FutureArgum
     @SuppressWarnings("unchecked")
     private ArgumentParser<C, BlockPredicate> createParser() {
         final Supplier<ArgumentType<Object>> inst = () -> {
-            final Constructor<?> ctr = Reflection.ARGUMENT_BLOCK_PREDICATE_CLASS.get().getDeclaredConstructors()[0];
             try {
-                if (ctr.getParameterCount() == 0) {
-                    return (ArgumentType<Object>) ctr.newInstance();
-                } else {
-                    // 1.19+
-                    return (ArgumentType<Object>) ctr.newInstance(CommandBuildContextSupplier.commandBuildContext());
-                }
+                return MinecraftArgumentTypes.createSimple(Reflection.ARGUMENT_BLOCK_PREDICATE_CLASS.get());
             } catch (final ReflectiveOperationException e) {
                 throw new RuntimeException("Failed to initialize BlockPredicate parser.", e);
             }
         };
-        return new WrappedBrigadierParser<C, Object>(inst).flatMapSuccess((ctx, result) -> {
+        return new BukkitBrigadierParser<C, Object>(inst).flatMapSuccess((ctx, result) -> {
             if (result instanceof Predicate) {
                 // 1.19+
                 return ArgumentParseResult.successFuture(new BlockPredicateImpl((Predicate<Object>) result));

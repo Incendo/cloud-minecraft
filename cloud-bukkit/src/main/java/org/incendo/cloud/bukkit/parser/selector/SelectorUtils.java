@@ -29,7 +29,6 @@ import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
 import io.leangen.geantyref.GenericTypeReflector;
-import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -56,6 +55,7 @@ import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.qual.DefaultQualifier;
 import org.incendo.cloud.brigadier.parser.WrappedBrigadierParser;
 import org.incendo.cloud.bukkit.BukkitCommandContextKeys;
+import org.incendo.cloud.bukkit.internal.BukkitBrigadierParser;
 import org.incendo.cloud.bukkit.internal.CraftBukkitReflection;
 import org.incendo.cloud.bukkit.internal.MinecraftArgumentTypes;
 import org.incendo.cloud.context.CommandContext;
@@ -79,20 +79,22 @@ final class SelectorUtils {
         if (CraftBukkitReflection.MAJOR_REVISION < 13) {
             return null;
         }
-        final WrappedBrigadierParser<C, Object> wrappedBrigParser = new WrappedBrigadierParser<>(
+        final BukkitBrigadierParser<C, Object> wrappedBrigParser = new BukkitBrigadierParser<>(
                 () -> createEntityArgument(single, playersOnly),
-                EntityArgumentParseFunction.INSTANCE
+                EntityArgumentParseFunction.INSTANCE,
+                true
         );
         return new ModernSelectorParser<>(wrappedBrigParser, mapper);
     }
 
-    @SuppressWarnings("unchecked")
     private static ArgumentType<Object> createEntityArgument(final boolean single, final boolean playersOnly) {
-        final Constructor<?> constructor =
-                MinecraftArgumentTypes.getClassByKey(NamespacedKey.minecraft("entity")).getDeclaredConstructors()[0];
-        constructor.setAccessible(true);
         try {
-            return (ArgumentType<Object>) constructor.newInstance(single, playersOnly);
+            return MinecraftArgumentTypes.construct(
+                    MinecraftArgumentTypes.getClassByKey(NamespacedKey.minecraft("entity")),
+                    new Class<?>[]{boolean.class, boolean.class},
+                    single,
+                    playersOnly
+            );
         } catch (final ReflectiveOperationException ex) {
             throw new RuntimeException(ex);
         }
@@ -107,10 +109,16 @@ final class SelectorUtils {
                 final ArgumentType<Object> type,
                 final StringReader reader
         ) throws CommandSyntaxException {
+            final Object nativeArgument;
+            try {
+                nativeArgument = MinecraftArgumentTypes.unwrap(type);
+            } catch (final ReflectiveOperationException ex) {
+                throw new RuntimeException(ex);
+            }
             // Minecraft 1.21.1 added allowSelectors to Vanilla's internal parse overload. CraftBukkit moved
             // its existing overridePermissions parameter to a new three-argument overload to avoid a collision.
             final @Nullable Method parseWithSelectorControl = CraftBukkitReflection.findMethod(
-                    type.getClass(),
+                    nativeArgument.getClass(),
                     "parse",
                     StringReader.class,
                     boolean.class,
@@ -119,7 +127,7 @@ final class SelectorUtils {
             if (parseWithSelectorControl != null) {
                 return invokeCraftBukkitParse(
                         parseWithSelectorControl,
-                        type,
+                        nativeArgument,
                         reader,
                         true, // allowSelectors
                         true // overridePermissions
@@ -128,7 +136,7 @@ final class SelectorUtils {
 
             // Before Minecraft 1.21.1, CraftBukkit's only additional parameter was overridePermissions.
             final @Nullable Method parseWithPermissionOverride = CraftBukkitReflection.findMethod(
-                    type.getClass(),
+                    nativeArgument.getClass(),
                     "parse",
                     StringReader.class,
                     boolean.class
@@ -136,7 +144,7 @@ final class SelectorUtils {
             if (parseWithPermissionOverride != null) {
                 return invokeCraftBukkitParse(
                         parseWithPermissionOverride,
-                        type,
+                        nativeArgument,
                         reader,
                         true // overridePermissions
                 );
@@ -146,7 +154,7 @@ final class SelectorUtils {
 
         private static Object invokeCraftBukkitParse(
                 final Method method,
-                final ArgumentType<Object> type,
+                final Object type,
                 final Object... arguments
         ) throws CommandSyntaxException {
             try {
@@ -295,11 +303,11 @@ final class SelectorUtils {
 
     private static class ModernSelectorParser<C, T> implements ArgumentParser.FutureArgumentParser<C, T>, SuggestionProvider<C> {
 
-        private final WrappedBrigadierParser<C, Object> wrappedBrigadierParser;
+        private final BukkitBrigadierParser<C, Object> wrappedBrigadierParser;
         private final SelectorMapper<T> mapper;
 
         ModernSelectorParser(
-                final WrappedBrigadierParser<C, Object> wrapperBrigParser,
+                final BukkitBrigadierParser<C, Object> wrapperBrigParser,
                 final SelectorMapper<T> mapper
         ) {
             this.wrappedBrigadierParser = wrapperBrigParser;
@@ -339,6 +347,9 @@ final class SelectorUtils {
                 final @NonNull CommandContext<C> commandContext,
                 final @NonNull CommandInput input
         ) {
+            if (MinecraftArgumentTypes.usesSerializableArguments()) {
+                return this.wrappedBrigadierParser.suggestionProvider().suggestionsFuture(commandContext, input);
+            }
             final Object commandSourceStack = commandContext.get(WrappedBrigadierParser.COMMAND_CONTEXT_BRIGADIER_NATIVE_SENDER);
             final @Nullable Field bypassField =
                     CraftBukkitReflection.findField(commandSourceStack.getClass(), "bypassSelectorPermissions");
