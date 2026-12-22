@@ -67,6 +67,11 @@ public final class CraftBukkitReflection {
                     final Method getMinecraftVersion = serverClass.getDeclaredMethod("getMinecraftVersion");
                     fallbackVersion = parseMajorRevision(getMinecraftVersion.invoke(Bukkit.getServer()).toString());
                 } catch (final Exception ignored) {
+                    // Spigot does not have CraftServer#getMinecraftVersion, and has no versioned package since 26.1
+                    try {
+                        fallbackVersion = parseMajorRevision(Bukkit.getBukkitVersion());
+                    } catch (final Exception ignored1) {
+                    }
                 }
             } else {
                 // Paper plugin bootstrapper 1.20.6+
