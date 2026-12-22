@@ -45,6 +45,7 @@ import org.incendo.cloud.bukkit.data.ItemStackPredicate;
 import org.incendo.cloud.bukkit.internal.CommandBuildContextSupplier;
 import org.incendo.cloud.bukkit.internal.CraftBukkitReflection;
 import org.incendo.cloud.bukkit.internal.MinecraftArgumentTypes;
+import org.incendo.cloud.bukkit.internal.SerializableArguments;
 import org.incendo.cloud.component.CommandComponent;
 import org.incendo.cloud.context.CommandContext;
 import org.incendo.cloud.context.CommandInput;
@@ -133,17 +134,17 @@ public final class ItemStackPredicateParser<C> implements ArgumentParser.FutureA
             final Constructor<?> ctr = ARGUMENT_ITEM_PREDICATE_CLASS.get().getDeclaredConstructors()[0];
             try {
                 if (ctr.getParameterCount() == 0) {
-                    return (ArgumentType<Object>) ctr.newInstance();
+                    return SerializableArguments.newArgumentType(ctr);
                 } else {
                     // 1.19+
-                    return (ArgumentType<Object>) ctr.newInstance(CommandBuildContextSupplier.commandBuildContext());
+                    return SerializableArguments.newArgumentType(ctr, CommandBuildContextSupplier.commandBuildContext());
                 }
             } catch (final ReflectiveOperationException e) {
                 throw new RuntimeException("Failed to initialize ItemPredicate parser.", e);
             }
         };
 
-        return new WrappedBrigadierParser<C, Object>(inst).flatMapSuccess((ctx, result) -> {
+        return SerializableArguments.<C>parser(inst, null).flatMapSuccess((ctx, result) -> {
             if (result instanceof Predicate) {
                 // 1.19+
                 return ArgumentParseResult.successFuture(new ItemStackPredicateImpl((Predicate<Object>) result));

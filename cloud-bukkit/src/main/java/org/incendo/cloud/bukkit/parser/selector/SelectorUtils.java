@@ -58,6 +58,7 @@ import org.incendo.cloud.brigadier.parser.WrappedBrigadierParser;
 import org.incendo.cloud.bukkit.BukkitCommandContextKeys;
 import org.incendo.cloud.bukkit.internal.CraftBukkitReflection;
 import org.incendo.cloud.bukkit.internal.MinecraftArgumentTypes;
+import org.incendo.cloud.bukkit.internal.SerializableArguments;
 import org.incendo.cloud.context.CommandContext;
 import org.incendo.cloud.context.CommandInput;
 import org.incendo.cloud.parser.ArgumentParseResult;
@@ -79,20 +80,18 @@ final class SelectorUtils {
         if (CraftBukkitReflection.MAJOR_REVISION < 13) {
             return null;
         }
-        final WrappedBrigadierParser<C, Object> wrappedBrigParser = new WrappedBrigadierParser<>(
+        final ArgumentParser<C, Object> wrappedBrigParser = SerializableArguments.parser(
                 () -> createEntityArgument(single, playersOnly),
                 EntityArgumentParseFunction.INSTANCE
         );
         return new ModernSelectorParser<>(wrappedBrigParser, mapper);
     }
 
-    @SuppressWarnings("unchecked")
     private static ArgumentType<Object> createEntityArgument(final boolean single, final boolean playersOnly) {
         final Constructor<?> constructor =
                 MinecraftArgumentTypes.getClassByKey(NamespacedKey.minecraft("entity")).getDeclaredConstructors()[0];
-        constructor.setAccessible(true);
         try {
-            return (ArgumentType<Object>) constructor.newInstance(single, playersOnly);
+            return SerializableArguments.newArgumentType(constructor, single, playersOnly);
         } catch (final ReflectiveOperationException ex) {
             throw new RuntimeException(ex);
         }
@@ -107,10 +106,11 @@ final class SelectorUtils {
                 final ArgumentType<Object> type,
                 final StringReader reader
         ) throws CommandSyntaxException {
+            final Object argument = SerializableArguments.unwrap(type);
             // Minecraft 1.21.1 added allowSelectors to Vanilla's internal parse overload. CraftBukkit moved
             // its existing overridePermissions parameter to a new three-argument overload to avoid a collision.
             final @Nullable Method parseWithSelectorControl = CraftBukkitReflection.findMethod(
-                    type.getClass(),
+                    argument.getClass(),
                     "parse",
                     StringReader.class,
                     boolean.class,
@@ -119,7 +119,7 @@ final class SelectorUtils {
             if (parseWithSelectorControl != null) {
                 return invokeCraftBukkitParse(
                         parseWithSelectorControl,
-                        type,
+                        argument,
                         reader,
                         true, // allowSelectors
                         true // overridePermissions
@@ -128,7 +128,7 @@ final class SelectorUtils {
 
             // Before Minecraft 1.21.1, CraftBukkit's only additional parameter was overridePermissions.
             final @Nullable Method parseWithPermissionOverride = CraftBukkitReflection.findMethod(
-                    type.getClass(),
+                    argument.getClass(),
                     "parse",
                     StringReader.class,
                     boolean.class
@@ -136,7 +136,7 @@ final class SelectorUtils {
             if (parseWithPermissionOverride != null) {
                 return invokeCraftBukkitParse(
                         parseWithPermissionOverride,
-                        type,
+                        argument,
                         reader,
                         true // overridePermissions
                 );
@@ -146,11 +146,11 @@ final class SelectorUtils {
 
         private static Object invokeCraftBukkitParse(
                 final Method method,
-                final ArgumentType<Object> type,
+                final Object argument,
                 final Object... arguments
         ) throws CommandSyntaxException {
             try {
-                return method.invoke(type, arguments);
+                return method.invoke(argument, arguments);
             } catch (final InvocationTargetException ex) {
                 final Throwable cause = ex.getCause();
                 if (cause instanceof CommandSyntaxException) {
@@ -295,11 +295,11 @@ final class SelectorUtils {
 
     private static class ModernSelectorParser<C, T> implements ArgumentParser.FutureArgumentParser<C, T>, SuggestionProvider<C> {
 
-        private final WrappedBrigadierParser<C, Object> wrappedBrigadierParser;
+        private final ArgumentParser<C, Object> wrappedBrigadierParser;
         private final SelectorMapper<T> mapper;
 
         ModernSelectorParser(
-                final WrappedBrigadierParser<C, Object> wrapperBrigParser,
+                final ArgumentParser<C, Object> wrapperBrigParser,
                 final SelectorMapper<T> mapper
         ) {
             this.wrappedBrigadierParser = wrapperBrigParser;

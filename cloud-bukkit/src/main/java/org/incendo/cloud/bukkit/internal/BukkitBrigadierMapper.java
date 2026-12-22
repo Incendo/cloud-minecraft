@@ -141,8 +141,10 @@ public final class BukkitBrigadierMapper<C> {
         final @NonNull TypeToken<T> parserType,
         final @NonNull String registryName
     ) {
-        this.mapNMS(parserType, "resource_key", type -> (ArgumentType<?>) type.getDeclaredConstructors()[0]
-            .newInstance(RegistryReflection.registryKey(registryName)));
+        this.mapNMS(parserType, "resource_key", type -> SerializableArguments.newArgumentType(
+            type.getDeclaredConstructors()[0],
+            RegistryReflection.registryKey(registryName)
+        ));
     }
 
     /**
@@ -156,19 +158,19 @@ public final class BukkitBrigadierMapper<C> {
         final boolean single,
         final boolean playersOnly
     ) {
-        this.mapNMS(parserType, "entity", argumentTypeCls -> {
-            final Constructor<?> constructor = argumentTypeCls.getDeclaredConstructors()[0];
-            constructor.setAccessible(true);
-            return (ArgumentType<?>) constructor.newInstance(single, playersOnly);
-        });
+        this.mapNMS(parserType, "entity", argumentTypeCls -> SerializableArguments.newArgumentType(
+            argumentTypeCls.getDeclaredConstructors()[0],
+            single,
+            playersOnly
+        ));
     }
 
     private @NonNull ArgumentType<?> argumentVec3(final Class<? extends ArgumentType<?>> type) throws ReflectiveOperationException {
-        return type.getDeclaredConstructor(boolean.class).newInstance(true);
+        return SerializableArguments.newArgumentType(type.getDeclaredConstructor(boolean.class), true);
     }
 
     private @NonNull ArgumentType<?> argumentVec2(final Class<? extends ArgumentType<?>> type) throws ReflectiveOperationException {
-        return type.getDeclaredConstructor(boolean.class).newInstance(true);
+        return SerializableArguments.newArgumentType(type.getDeclaredConstructor(boolean.class), true);
     }
 
     /**
@@ -205,7 +207,7 @@ public final class BukkitBrigadierMapper<C> {
             final Object[] args = ctr.getParameterCount() == 1
                 ? new Object[]{CommandBuildContextSupplier.commandBuildContext()}
                 : new Object[]{};
-            return (ArgumentType<?>) ctr.newInstance(args);
+            return SerializableArguments.newArgumentType(ctr, args);
         }, useCloudSuggestions);
     }
 
