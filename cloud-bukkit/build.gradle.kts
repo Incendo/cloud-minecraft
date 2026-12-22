@@ -9,7 +9,7 @@ dependencies {
     compileOnly(libs.bukkit)
     compileOnly(libs.commodore)
     testImplementation(libs.bukkit)
-    testCompileOnly(libs.brigadier)
+    testImplementation(libs.brigadier)
     javadocLinks(libs.paperApi) {
         isTransitive = false
     }

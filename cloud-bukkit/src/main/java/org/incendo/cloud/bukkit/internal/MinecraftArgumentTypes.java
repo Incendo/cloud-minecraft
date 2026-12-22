@@ -32,6 +32,7 @@ import java.lang.reflect.Modifier;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Supplier;
 import org.apiguardian.api.API;
@@ -50,8 +51,11 @@ public final class MinecraftArgumentTypes {
     private static final ArgumentTypeGetter ARGUMENT_TYPE_GETTER;
 
     static {
-        if (CraftBukkitReflection.classExists("org.bukkit.entity.Warden")) {
-            ARGUMENT_TYPE_GETTER = new ArgumentTypeGetterImpl(); // 1.19+
+        if (CraftBukkitReflection.findMCClass("commands.arguments.SerializableArgument") != null
+                && CraftBukkitReflection.findMCClass("commands.synchronization.ArgumentTypeInfos") == null) {
+            ARGUMENT_TYPE_GETTER = new SerializableArgumentGetter(); // 26.4+
+        } else if (CraftBukkitReflection.classExists("org.bukkit.entity.Warden")) {
+            ARGUMENT_TYPE_GETTER = new ArgumentTypeGetterImpl(); // 1.19-26.3
         } else {
             ARGUMENT_TYPE_GETTER = new LegacyArgumentTypeGetter(); // 1.13-1.18.2
         }
@@ -59,6 +63,9 @@ public final class MinecraftArgumentTypes {
 
     /**
      * Gets a registered argument type class by key.
+     *
+     * <p>On Minecraft 26.4+ the returned class is a {@code SerializableArgument} and not actually an {@link ArgumentType}.
+     * Use {@link SerializableArguments#newArgumentType(Constructor, Object...)} to create instances on any version.</p>
      *
      * @param key the key
      * @return the returned argument type class
@@ -73,6 +80,40 @@ public final class MinecraftArgumentTypes {
     private interface ArgumentTypeGetter {
 
         Class<? extends ArgumentType<?>> getClassByKey(@NonNull NamespacedKey key) throws IllegalArgumentException;
+    }
+
+    /**
+     * The argument type registry has no reference to the argument classes on 26.4+, so the ones used by Cloud are listed here.
+     */
+    @SuppressWarnings("unchecked")
+    private static final class SerializableArgumentGetter implements ArgumentTypeGetter {
+
+        private static final Map<String, String> CLASS_NAMES = new HashMap<>();
+
+        static {
+            CLASS_NAMES.put("block_predicate", "blocks.BlockPredicateArgument");
+            CLASS_NAMES.put("entity", "EntityArgument");
+            CLASS_NAMES.put("item_predicate", "item.ItemPredicateArgument");
+            CLASS_NAMES.put("item_stack", "item.ItemArgument");
+            CLASS_NAMES.put("message", "MessageArgument");
+            CLASS_NAMES.put("resource_key", "ResourceArgument"); // resource_key was merged into resource
+            CLASS_NAMES.put("resource_location", "IdentifierArgument");
+            CLASS_NAMES.put("uuid", "UuidArgument");
+            CLASS_NAMES.put("vec2", "coordinates.Vec2Argument");
+            CLASS_NAMES.put("vec3", "coordinates.Vec3Argument");
+        }
+
+        @Override
+        public Class<? extends ArgumentType<?>> getClassByKey(final @NonNull NamespacedKey key) throws IllegalArgumentException {
+            final String className = key.getNamespace().equals(NamespacedKey.MINECRAFT) ? CLASS_NAMES.get(key.getKey()) : null;
+            final Class<?> argumentClass = className == null
+                    ? null
+                    : CraftBukkitReflection.findMCClass("commands.arguments." + className);
+            if (argumentClass == null) {
+                throw new IllegalArgumentException(key.toString());
+            }
+            return (Class<? extends ArgumentType<?>>) argumentClass;
+        }
     }
 
     @SuppressWarnings("unchecked")

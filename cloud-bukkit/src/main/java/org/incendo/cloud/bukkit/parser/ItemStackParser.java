@@ -42,12 +42,12 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.inventory.ItemStack;
 import org.checkerframework.checker.nullness.qual.NonNull;
 import org.checkerframework.checker.nullness.qual.Nullable;
-import org.incendo.cloud.brigadier.parser.WrappedBrigadierParser;
 import org.incendo.cloud.bukkit.BukkitCommandManager;
 import org.incendo.cloud.bukkit.data.ProtoItemStack;
 import org.incendo.cloud.bukkit.internal.CommandBuildContextSupplier;
 import org.incendo.cloud.bukkit.internal.CraftBukkitReflection;
 import org.incendo.cloud.bukkit.internal.MinecraftArgumentTypes;
+import org.incendo.cloud.bukkit.internal.SerializableArguments;
 import org.incendo.cloud.component.CommandComponent;
 import org.incendo.cloud.context.CommandContext;
 import org.incendo.cloud.context.CommandInput;
@@ -199,22 +199,21 @@ public class ItemStackParser<C> implements ArgumentParser.FutureArgumentParser<C
             this.parser = this.createParser();
         }
 
-        @SuppressWarnings("unchecked")
         private ArgumentParser<C, ProtoItemStack> createParser() {
             final Supplier<ArgumentType<Object>> inst = () -> {
                 final Constructor<?> ctr = ARGUMENT_ITEM_STACK_CLASS.get().getDeclaredConstructors()[0];
                 try {
                     if (ctr.getParameterCount() == 0) {
-                        return (ArgumentType<Object>) ctr.newInstance();
+                        return SerializableArguments.newArgumentType(ctr);
                     } else {
                         // 1.19+
-                        return (ArgumentType<Object>) ctr.newInstance(CommandBuildContextSupplier.commandBuildContext());
+                        return SerializableArguments.newArgumentType(ctr, CommandBuildContextSupplier.commandBuildContext());
                     }
                 } catch (final ReflectiveOperationException e) {
                     throw new RuntimeException("Failed to initialize modern ItemStack parser.", e);
                 }
             };
-            return new WrappedBrigadierParser<C, Object>(inst)
+            return SerializableArguments.<C>parser(inst, null)
                     .flatMapSuccess((ctx, itemInput) -> ArgumentParseResult.successFuture(
                             new ModernProtoItemStack(itemInput)));
         }
