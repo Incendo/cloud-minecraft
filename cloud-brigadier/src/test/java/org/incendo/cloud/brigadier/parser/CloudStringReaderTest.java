@@ -24,9 +24,15 @@
 package org.incendo.cloud.brigadier.parser;
 
 import com.mojang.brigadier.StringReader;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import org.incendo.cloud.context.CommandContext;
 import org.incendo.cloud.context.CommandInput;
+import org.incendo.cloud.parser.ArgumentParseResult;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 
 import static com.google.common.truth.Truth.assertThat;
 
@@ -112,6 +118,19 @@ class CloudStringReaderTest {
         assertThat(readString1).isEqualTo("hi");
         assertThat(readString2).isEqualTo("minecraft");
         assertThat(commandInput.remainingInput()).isEqualTo("pig");
+    }
+
+    @Test
+    @ExtendWith(MockitoExtension.class)
+    void testInvalidIntegerRestoresCursor(@Mock final CommandContext<Object> context) {
+        final CommandInput input = CommandInput.of("count 1.5 more");
+        input.cursor(6);
+        final WrappedBrigadierParser<Object, Integer> parser = new WrappedBrigadierParser<>(IntegerArgumentType.integer());
+
+        final ArgumentParseResult<Integer> result = parser.parse(context, input);
+
+        assertThat(result.failure()).isPresent();
+        assertThat(input.remainingInput()).isEqualTo("1.5 more");
     }
 
     @Test

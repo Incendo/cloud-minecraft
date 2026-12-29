@@ -122,6 +122,8 @@ public class WrappedBrigadierParser<C, T> implements ArgumentParser<C, T>, Sugge
                     : this.nativeType.get().parse(reader);
             return ArgumentParseResult.success(result);
         } catch (final CommandSyntaxException ex) {
+            // Brigadier can rewind its cursor without calling StringReader.setCursor().
+            commandInput.cursor(reader.getCursor());
             return ArgumentParseResult.failure(ex);
         }
     }
