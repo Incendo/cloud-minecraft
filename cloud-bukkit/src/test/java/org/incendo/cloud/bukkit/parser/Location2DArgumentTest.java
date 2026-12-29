@@ -74,6 +74,7 @@ class Location2DArgumentTest extends ServerTest {
         return Stream.of(
                 arguments("~ ~", new Vector(0, 0, 0)),
                 arguments("~10 ~10", new Vector(10, 0, 10)),
+                arguments("~10 2", new Vector(10, 0, 2)),
                 arguments("~-10 ~-10", new Vector(-10, 0, -10)),
                 arguments("^ ^", new Vector(0, 0, 0)),
                 arguments("^0 ^0", new Vector(0, 0, 0)),
@@ -81,6 +82,18 @@ class Location2DArgumentTest extends ServerTest {
                 arguments("10 10", new Vector(10, 0, 10)),
                 arguments("-10 -10", new Vector(-10, 0, -10))
         );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "1 ^2", "~1 ^2", "^1 2", "^1 ~2" })
+    void Parse_MixedLocalCoordinates_Failure(final @NonNull String input) {
+        when(this.server().getWorlds()).thenReturn(Collections.singletonList(this.world));
+        final Location2DParser<CommandSender> parser = new Location2DParser<>();
+
+        final ArgumentParseResult<Location2D> result = parser.parse(this.commandContext(), CommandInput.of(input));
+
+        assertThat(result.failure()).isPresent();
+        assertThat(result.parsedValue()).isEmpty();
     }
 
     @ParameterizedTest

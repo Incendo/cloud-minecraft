@@ -122,7 +122,8 @@ public final class Location2DParser<C> implements ArgumentParser<C, Location2D>,
             originalLocation = new Location(Bukkit.getWorlds().get(0), 0, 0, 0);
         }
 
-        if (coordinates[0].type() == LocationCoordinateType.LOCAL && coordinates[1].type() != LocationCoordinateType.LOCAL) {
+        if ((coordinates[0].type() == LocationCoordinateType.LOCAL)
+                != (coordinates[1].type() == LocationCoordinateType.LOCAL)) {
             return ArgumentParseResult.failure(
                     new LocationParser.LocationParseException(
                             commandContext,
